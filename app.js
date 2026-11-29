@@ -1,5 +1,5 @@
-import { createView } from './view.js';
-import { parseLine, binKey, toXYZ } from './geometry.js';
+import { createView } from './view.js?v=3';
+import { parseSensor, parseAngle, angleAt, wrap360, binKey, toXYZ } from './geometry.js?v=3';
 
 const $ = id => document.getElementById(id);
 const say = text => { $('status').textContent = text; };
@@ -95,21 +95,70 @@ setInterval(() => {
 const UART = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 let buffer = '';
 
+// Delay of a sensor reading compared with a hub angle. Tune if the two sweeps don't line up.
+const SENSOR_LAG_MS = 100;
+const angles = [];                 // recent hub angles
+let hubBuffer = '';
+
 function onBytes(event) {
   buffer += new TextDecoder().decode(event.target.value);
   const lines = buffer.split('\n');
   buffer = lines.pop();
   for (const line of lines) {
-    const p = parseLine(line);
-    if (!p) continue;
+    const s = parseSensor(line);
+    if (!s) continue;
+    const deg = angleAt(angles, performance.now() - SENSOR_LAG_MS);
+    if (deg === null) {
+      say(`Sensor OK (tilt ${s.e}°, ${s.d} mm). Waiting for LEGO angle: start the hub program.`);
+      continue;
+    }
+    const p = { a: wrap360(deg), e: s.e, d: s.d };
     const key = binKey(p);
     points.set(key, { ...p, t: now() });
     if (isScanner) pending[key] = p;
     dirty = true;
-    say(`${++count} readings | az ${p.a}°, tilt ${p.e}°, ${p.d ? p.d + ' mm' : 'no echo'}` +
+    say(`${++count} readings | spin ${p.a}°, tilt ${p.e}°, ${p.d ? p.d + ' mm' : 'no echo'}` +
         (isScanner ? ' | uploading' : ' | local only'));
   }
 }
+
+// ---------- LEGO hub running Pybricks ----------
+const PYBRICKS = 'c5f50001-8280-46da-89f4-6d8051e4aeef';
+const PYBRICKS_EVENT = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
+
+function onHubBytes(event) {
+  const v = event.target.value;
+  if (v.byteLength < 2 || v.getUint8(0) !== 1) return;       // 1 = text printed by the hub
+  hubBuffer += new TextDecoder().decode(new Uint8Array(v.buffer, v.byteOffset + 1, v.byteLength - 1));
+  const lines = hubBuffer.split('\n');
+  hubBuffer = lines.pop();
+  for (const line of lines) {
+    const deg = parseAngle(line);
+    if (deg === null) continue;
+    angles.push({ t: performance.now(), deg });
+    if (angles.length > 50) angles.shift();
+  }
+}
+
+$('hub').onclick = async () => {
+  if (!navigator.bluetooth) return say('No Web Bluetooth. Use Chrome on your Pixel.');
+  try {
+    if (demoTimer) return say('Tap Demo again to leave the demo first.');
+    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [PYBRICKS] }] });
+    device.addEventListener('gattserverdisconnected', () => {
+      angles.length = 0;
+      say('LEGO hub disconnected. Tap Connect LEGO hub again.');
+    });
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(PYBRICKS);
+    const events = await service.getCharacteristic(PYBRICKS_EVENT);
+    angles.length = 0;
+    hubBuffer = '';
+    events.addEventListener('characteristicvaluechanged', onHubBytes);
+    await events.startNotifications();
+    say('LEGO hub connected. Connect the micro:bit, then start the hub program.');
+  } catch (e) { say('LEGO hub: ' + e.message); }
+};
 
 $('connect').onclick = async () => {
   if (!navigator.bluetooth) return say('No Web Bluetooth. Use Chrome on Android, or Bluefy on iPhone.');
@@ -129,7 +178,7 @@ $('connect').onclick = async () => {
     incoming.addEventListener('characteristicvaluechanged', onBytes);
     await incoming.startNotifications();
     navigator.wakeLock?.request('screen').catch(() => {});
-    say(isScanner ? 'Connected. Switch the motor on.' : 'Connected, but this phone cannot upload to this room.');
+    say(isScanner ? 'micro:bit connected. Connect the LEGO hub and start its program.' : 'micro:bit connected, but this phone cannot upload to this room.');
   } catch (e) { say('Bluetooth: ' + e.message); }
 };
 
