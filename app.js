@@ -1,5 +1,6 @@
-import { createView } from './view.js?v=3';
-import { parseSensor, angleAt, wrap360, binKey, toXYZ } from './geometry.js?v=4';
+import { flattenWalls } from './flatten.js?v=6';
+import { createView } from './view.js?v=5';
+import { parseSensor, angleAt, wrap360, binKey, toXYZ } from './geometry.js?v=5';
 import { connectSpike, motorPosition } from './lego.js?v=4';
 
 const $ = id => document.getElementById(id);
@@ -12,22 +13,45 @@ say('Ready. Tap Demo to test the view.');
 const view = createView($('view'));
 $('reset').onclick = view.reset;
 
-const points = new Map();      // bin -> {a,e,d,t}
+const MAX_POINTS = 30000;      // newest points kept on screen and loaded from Firebase
+const points = new Map();      // key -> {a,e,d,t}
+// Every reading gets its own key, in time order, so nothing is overwritten
+const session = Math.random().toString(36).slice(2, 6);
+let seq = 0;
+const newKey = () => `${Math.round(now()).toString(36)}-${session}-${(seq++).toString(36).padStart(6, '0')}`;
+function addPoint(key, p) {
+  points.set(key, p);
+  if (points.size > MAX_POINTS) points.delete(points.keys().next().value);
+  dirty = true;
+}
 let clearedAt = 0;             // this user's personal "clear" time
 let dirty = false;
 
-// redraw at most 10 times a second, and only when data changed
+let flatten = false;
+$('flat').onclick = () => {
+  flatten = !flatten;
+  $('flat').textContent = 'Flatten walls: ' + (flatten ? 'on' : 'off');
+  dirty = true;
+};
+
+// redraw at most 4 times a second, and only when data changed
+const drawn = new WeakMap();   // remember each point's position and colour
+function drawable(p) {
+  let item = drawn.get(p);
+  if (!item) {
+    const hue = Math.round(234 - 234 * (p.e + 30) / 60);       // colour = height
+    item = { xyz: toXYZ(p), colour: `hsl(${hue} 90% 60%)` };
+    drawn.set(p, item);
+  }
+  return item;
+}
 setInterval(() => {
   if (!dirty) return;
   dirty = false;
-  const list = [];
-  for (const p of points.values()) {
-    if (!p.d || p.t <= clearedAt) continue;
-    const hue = Math.round(234 - 234 * (p.e + 30) / 60);     // colour = height layer
-    list.push({ xyz: toXYZ(p), colour: `hsl(${hue} 90% 60%)` });
-  }
-  view.setPoints(list);
-}, 100);
+  let visible = [...points.values()].filter(p => p.d && p.t > clearedAt);
+  if (flatten) visible = flattenWalls(visible).points;       // display only
+  view.setPoints(visible.map(drawable));
+}, 250);
 
 // ---------- Firebase ----------
 let fb = null, uid = null, offset = 0, isScanner = false;
@@ -63,11 +87,12 @@ async function startFirebase() {
     s => { clearedAt = s.val() || 0; dirty = true; });
 
   const pts = db.ref(database, `rooms/${room}/points`);
-  const put = s => { points.set(s.key, s.val()); dirty = true; };
+  const put = s => addPoint(s.key, s.val());
   const fail = e => say('Database read failed: ' + e.message);
-  db.onChildAdded(pts, put, fail);
-  db.onChildChanged(pts, put, fail);
-  db.onChildRemoved(pts, s => { points.delete(s.key); dirty = true; }, fail);
+  const recent = db.query(pts, db.orderByKey(), db.limitToLast(MAX_POINTS));
+  db.onChildAdded(recent, put, fail);
+  db.onChildChanged(recent, put, fail);
+  db.onChildRemoved(recent, s => { points.delete(s.key); dirty = true; }, fail);
   note(`Viewing "${room}"`);
 }
 let demoTimer = null;
@@ -113,10 +138,11 @@ function onBytes(event) {
       continue;
     }
     const p = { a: wrap360(deg), e: s.e, d: s.d };
-    const key = binKey(p);
-    points.set(key, { ...p, t: now() });
-    if (isScanner) pending[key] = p;
-    dirty = true;
+    if (p.d) {                          // "no echo" is not a point, so don't store it
+      const key = newKey();
+      if (isScanner) pending[key] = p;
+      addPoint(key, { ...p, t: now() });
+    }
     say(`${++count} readings | spin ${p.a}°, tilt ${p.e}°, ${p.d ? p.d + ' mm' : 'no echo'}` +
         (isScanner ? ' | uploading' : ' | local only'));
   }
