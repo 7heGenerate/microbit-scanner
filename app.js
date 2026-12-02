@@ -7,15 +7,15 @@ const $ = id => document.getElementById(id);
 const say = text => { $('status').textContent = text; };
 const room = (new URLSearchParams(location.search).get('room') || 'room1').replace(/[^\w-]/g, '');
 
-// ---------- 3D view ----------
+
 window.appStarted = true;
 say('Ready. Tap Demo to test the view.');
 const view = createView($('view'));
 $('reset').onclick = view.reset;
 
-const MAX_POINTS = 30000;      // newest points kept on screen and loaded from Firebase
-const points = new Map();      // key -> {a,e,d,t}
-// Every reading gets its own key, in time order, so nothing is overwritten
+const MAX_POINTS = 30000;     
+const points = new Map();      
+
 const session = Math.random().toString(36).slice(2, 6);
 let seq = 0;
 const newKey = () => `${Math.round(now()).toString(36)}-${session}-${(seq++).toString(36).padStart(6, '0')}`;
@@ -24,7 +24,7 @@ function addPoint(key, p) {
   if (points.size > MAX_POINTS) points.delete(points.keys().next().value);
   dirty = true;
 }
-let clearedAt = 0;             // this user's personal "clear" time
+let clearedAt = 0;        
 let dirty = false;
 
 let flatten = false;
@@ -34,12 +34,12 @@ $('flat').onclick = () => {
   dirty = true;
 };
 
-// redraw at most 4 times a second, and only when data changed
-const drawn = new WeakMap();   // remember each point's position and colour
+
+const drawn = new WeakMap();  
 function drawable(p) {
   let item = drawn.get(p);
   if (!item) {
-    const hue = Math.round(234 - 234 * (p.e + 30) / 60);       // colour = height
+    const hue = Math.round(234 - 234 * (p.e + 30) / 60);  
     item = { xyz: toXYZ(p), colour: `hsl(${hue} 90% 60%)` };
     drawn.set(p, item);
   }
@@ -49,20 +49,18 @@ setInterval(() => {
   if (!dirty) return;
   dirty = false;
   let visible = [...points.values()].filter(p => p.d && p.t > clearedAt);
-  if (flatten) visible = flattenWalls(visible).points;       // display only
+  if (flatten) visible = flattenWalls(visible).points;   
   view.setPoints(visible.map(drawable));
 }, 250);
 
-// ---------- Firebase ----------
 let fb = null, uid = null, offset = 0, isScanner = false;
 const pending = {};
 let count = 0;
 const now = () => Date.now() + offset;
 
-// Give up with a named step instead of waiting for ever
 const within = (what, promise) => Promise.race([promise, new Promise((_, reject) =>
   setTimeout(() => reject(new Error(what + ' timed out')), 15000))]);
-// Status messages from Firebase must not overwrite the demo or live readings
+
 const note = text => { if (!demoTimer && !count) say(text); };
 
 async function startFirebase() {
@@ -98,7 +96,6 @@ async function startFirebase() {
 let demoTimer = null;
 const ready = startFirebase().catch(e => note('Firebase error: ' + e.message + '. Demo still works.'));
 
-// The first phone to connect to a room becomes its only allowed uploader
 async function claimRoom() {
   if (!fb) return false;
   const ownerRef = fb.ref(fb.database, `rooms/${room}/owner`);
@@ -107,7 +104,6 @@ async function claimRoom() {
   return !snap.exists() || snap.val() === uid;
 }
 
-// Upload in batches, twice a second
 setInterval(() => {
   const keys = Object.keys(pending);
   if (!fb || !isScanner || !keys.length) return;
@@ -117,13 +113,13 @@ setInterval(() => {
     .catch(e => say('Upload failed: ' + e.message));
 }, 500);
 
-// ---------- Bluetooth ----------
+
 const UART = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 let buffer = '';
 
-// Delay of a sensor reading compared with a hub angle. Tune if the two sweeps don't line up.
+
 const SENSOR_LAG_MS = 100;
-const angles = [];                 // recent hub angles
+const angles = [];                
 
 function onBytes(event) {
   buffer += new TextDecoder().decode(event.target.value);
@@ -138,7 +134,7 @@ function onBytes(event) {
       continue;
     }
     const p = { a: wrap360(deg), e: s.e, d: s.d };
-    if (p.d) {                          // "no echo" is not a point, so don't store it
+    if (p.d) {                       
       const key = newKey();
       if (isScanner) pending[key] = p;
       addPoint(key, { ...p, t: now() });
@@ -148,10 +144,10 @@ function onBytes(event) {
   }
 }
 
-// ---------- LEGO SPIKE hub (stock firmware) ----------
-const GEAR_RATIO = 1;      // motor turns for ONE platform turn
-const SPIN_DIR = 1;        // -1 if the map is mirrored
-const MOTOR_PORT = 0;      // 0 = port A
+
+const GEAR_RATIO = 1;  
+const SPIN_DIR = 1;        
+const MOTOR_PORT = 0;   
 let zero = null, motorNow = null, shownAt = 0;
 
 function onSpikeMessage(msg) {
@@ -163,7 +159,7 @@ function onSpikeMessage(msg) {
   const deg = SPIN_DIR * (position - zero) / GEAR_RATIO;
   angles.push({ t, deg });
   if (angles.length > 50) angles.shift();
-  if (!count && t - shownAt > 500) {            // before sensor data: show the angle for checking
+  if (!count && t - shownAt > 500) {         
     shownAt = t;
     say(`LEGO angle: ${wrap360(deg)}° (waiting for micro:bit data)`);
   }
@@ -193,7 +189,6 @@ $('connect').onclick = async () => {
   if (!navigator.bluetooth) return say('No Web Bluetooth. Use Chrome on Android, or Bluefy on iPhone.');
   try {
     if (demoTimer) return say('Tap Demo again to leave the demo first.');
-    // requestDevice must run straight from the tap
     const device = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: 'BBC micro:bit' }], optionalServices: [UART] });
     device.addEventListener('gattserverdisconnected', () => say('Radar disconnected. Tap Connect again.'));
@@ -211,7 +206,7 @@ $('connect').onclick = async () => {
   } catch (e) { say('Bluetooth: ' + e.message); }
 };
 
-// ---------- Clear: affects only this user ----------
+
 function setCleared(value) {
   clearedAt = value ?? now();
   dirty = true;
@@ -223,7 +218,6 @@ function setCleared(value) {
 $('clear').onclick = () => setCleared(null);
 $('restore').onclick = () => setCleared(0);
 
-// ---------- Demo: fake 4 m x 3 m room, never uploaded ----------
 $('demo').onclick = () => {
   if (demoTimer) { location.reload(); return; }
   if (isScanner) return say('Reload the page before using the demo.');
