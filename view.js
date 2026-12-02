@@ -1,4 +1,4 @@
-// Small 3D point viewer (no libraries). The camera orbits a fixed vertical base axis.
+
 export function createView(canvas) {
   const ctx = canvas.getContext('2d');
   const HOME = { yaw: 0, pitch: 0.7, dist: 7 };
@@ -11,9 +11,9 @@ export function createView(canvas) {
   }
   function project([x, y, z]) {
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
-    const x1 = x * cy - z * sy, z1 = x * sy + z * cy;           // spin about vertical axis
+    const x1 = x * cy - z * sy, z1 = x * sy + z * cy;          
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;         // look down on it
+    const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;       
     const depth = cam.dist - z2;
     if (depth < 0.1) return null;
     const f = Math.min(w, h) * 1.1 / depth;
@@ -33,7 +33,7 @@ export function createView(canvas) {
     queued = false;
     ctx.clearRect(0, 0, w, h);
     ctx.font = '13px system-ui, sans-serif';
-    // base: 0.5 m grid and 1/2/3 m range rings, at sensor height
+    
     for (let i = -3; i <= 3.001; i += 0.5) {
       line([i, 0, -3], [i, 0, 3], '#222b4d');
       line([-3, 0, i], [3, 0, i], '#222b4d');
@@ -47,7 +47,7 @@ export function createView(canvas) {
     }
     line([0, 0, 0], [0, 1.5, 0], '#6dff9c', 3);   label('base axis', [0, 1.5, 0], '#6dff9c');
     line([0, 0, 0], [0, 0, -1], '#ffb347', 3);    label('front', [0, 0, -1], '#ffb347');
-    // points, far ones first
+    
     const shown = cloud.map(c => ({ p: project(c.xyz), colour: c.colour }))
       .filter(c => c.p).sort((a, b) => b.p[2] - a.p[2]);
     for (const { p, colour } of shown) {
@@ -63,7 +63,7 @@ export function createView(canvas) {
     request();
   }
 
-  // ---- fingers: 1 = rotate/tilt, 2 = pinch zoom and twist ----
+  
   const fingers = new Map();
   let lastTap = 0, moved = 0;
   const pair = () => {
@@ -86,7 +86,7 @@ export function createView(canvas) {
     moved += Math.abs(dx) + Math.abs(dy);
     if (fingers.size === 1) {
       cam.yaw += dx * 0.008;
-      cam.pitch = limit(cam.pitch + dy * 0.008, 0, Math.PI / 2);   // never goes under the base
+      cam.pitch = limit(cam.pitch + dy * 0.008, 0, Math.PI / 2);   
     } else if (before) {
       const after = pair();
       if (before.gap > 10 && after.gap > 10) cam.dist = limit(cam.dist * before.gap / after.gap, 1.5, 15);
@@ -99,7 +99,7 @@ export function createView(canvas) {
   const lift = e => {
     if (!fingers.delete(e.pointerId)) return;
     if (e.type === 'pointerup' && fingers.size === 0 && moved < 8) {
-      if (e.timeStamp - lastTap < 350) reset();                    // double tap
+      if (e.timeStamp - lastTap < 350) reset();                
       lastTap = e.timeStamp;
     }
   };
