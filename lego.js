@@ -1,7 +1,7 @@
-// LEGO SPIKE Prime Bluetooth protocol (stock LEGO firmware)
+
 export const SPIKE_SERVICE = '0000fd02-0000-1000-8000-00805f9b34fb';
-const SPIKE_RX = '0000fd02-0001-1000-8000-00805f9b34fb';   // we write to this
-const SPIKE_TX = '0000fd02-0002-1000-8000-00805f9b34fb';   // hub notifies on this
+const SPIKE_RX = '0000fd02-0001-1000-8000-00805f9b34fb';  
+const SPIKE_TX = '0000fd02-0002-1000-8000-00805f9b34fb';   
 
 const END = 0x02, PRIORITY = 0x01, MAX_BLOCK = 84, OFFSET = 2, NO_DELIMITER = 0xff;
 
@@ -19,7 +19,7 @@ export function pack(data) {
   return new Uint8Array([...out.map(b => b ^ 3), END]);
 }
 
-// frame = bytes without the start/end markers
+
 export function unpack(frame) {
   const data = frame.map(b => b ^ 3), out = [];
   const read = code => {
@@ -37,7 +37,7 @@ export function unpack(frame) {
   return out;
 }
 
-// Joins Bluetooth packets back into whole messages
+
 export function createReader(onMessage) {
   let normal = [], urgent = null;
   return bytes => {
@@ -52,7 +52,7 @@ export function createReader(onMessage) {
   };
 }
 
-// Motor position (degrees) on a port from a DeviceNotification, or null. Port 0 = A.
+
 const SIZES = { 0x00: 2, 0x01: 21, 0x02: 26, 0x0a: 12, 0x0b: 4, 0x0c: 9, 0x0d: 4, 0x0e: 11 };
 export function motorPosition(msg, port) {
   if (msg[0] !== 0x3c) return null;
@@ -67,7 +67,7 @@ export function motorPosition(msg, port) {
   return null;
 }
 
-// Connects and asks the hub to stream its motor position. No Python Bluetooth code needed.
+
 export async function connectSpike(onMessage, onDisconnect) {
   const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SPIKE_SERVICE] }] });
   device.addEventListener('gattserverdisconnected', onDisconnect);
@@ -88,7 +88,7 @@ export async function connectSpike(onMessage, onDisconnect) {
     read(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
   });
   await tx.startNotifications();
-  await send([0x00]);                  // InfoRequest: must be first
+  await send([0x00]);                
   await info;
-  await send([0x28, 50, 0]);           // send device data every 50 ms
+  await send([0x28, 50, 0]);        
 }
